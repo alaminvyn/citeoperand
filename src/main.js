@@ -1,12 +1,13 @@
 import './style.css';
 import { BASE_EXPLORER, BASE_VERIFIER, verifyOnBase } from './base.js';
-import { CASE_URL, RELEASES, verifyEvidence } from './proof.js';
-import { OPERATIONS, blankClaim, importReport, kraken, manchester, newReport, operandText, recomputeReport, selectableFields } from './builder.js';
+import { verifyEvidence } from './proof.js';
+import { OPERATIONS, blankClaim, compareReports, downstreamClaims, importReport, newReport, operandText, recomputeReport, selectableFields } from './builder.js';
 
 const get = id => document.getElementById(id);
 const nodes = Object.fromEntries(['report-heading', 'report-context', 'case-picker', 'report-title', 'feedback', 'sources',
   'claims', 'graph', 'inspector', 'base-feedback', 'verify-base', 'attach', 'add-claim', 'proof-file', 'bundle-file',
-  'import', 'export'].map(id => [id, get(id)]));
+  'import', 'export', 'review-mode', 'save-baseline', 'load-baseline', 'compare', 'baseline-file',
+  'baseline-name', 'revision', 'conflicts'].map(id => [id, get(id)]));
 const samples = new Map();
 let report = newReport();
 let review = recomputeReport(report);
@@ -14,6 +15,10 @@ let selected = null;
 let shown = 'edit';
 let basePending = false;
 let version = 0;
+let reviewer = false;
+let baseline = null;
+let comparing = false;
+let workspaceRequest = 0;
 
 const safe = value => String(value ?? '—').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -115,6 +120,29 @@ function graph(animate) {
     </div>`;
 }
 
+function impact(kind, id) {
+  const dependent = downstreamClaims(review.claims, kind, id);
+  if (!dependent.length) return '';
+  return `<div class="impact"><h3>Downstream impact</h3><ul>${dependent.map(claim =>
+    `<li><button type="button" class="button outline compact" data-inspect="claim:${claim.id}">${safe(claim.title)} · ${labels[claim.state]}</button></li>`).join('')}</ul></div>`;
+}
+
+function renderRevision() {
+  nodes.compare.disabled = !baseline;
+  nodes.compare.setAttribute('aria-expanded', String(comparing));
+  nodes['baseline-name'].textContent = baseline ? 'Baseline · ' + baseline.title : '';
+  nodes.revision.hidden = !comparing;
+  if (!comparing) return;
+  const changes = compareReports(baseline, report);
+  const title = changes.titleChanged ? `<li>Report title: ${safe(baseline.title)} → ${safe(report.title)}</li>` : '';
+  const evidence = changes.sourceChanges.map(change =>
+    `<li><strong>${safe(change.id)}</strong> · ${safe(change.detail)} (${change.before} → ${change.after})</li>`).join('');
+  const claims = changes.claimChanges.map(change => `<li><strong>${safe(change.title)}</strong><ul>${change.changes.map(
+    detail => `<li>${safe(detail)}</li>`).join('')}</ul></li>`).join('');
+  const details = title + evidence + claims;
+  nodes.revision.innerHTML = '<h2>Version changes</h2>' + (details ? `<ul>${details}</ul>` : '<p>No report, evidence or claim changes.</p>');
+}
+
 function optionsFor(claim, selectedOperand) {
   const encode = input => JSON.stringify(input);
   const same = input => encode(input) === encode(selectedOperand);
@@ -146,7 +174,7 @@ function editor(claim) {
     `<div><dt>Operand ${index + 1}</dt><dd>${safe(operandText(input))}</dd></div>`).join('');
   return `<header class="panel-head"><div><h2>Claim inspector</h2><p>${safe(claim.title || 'Untitled claim')}</p></div>${badge(claim.state)}</header>
     <div class="inspector-body editor-grid">
-      <form id="claim-form" class="builder-form">
+      ${reviewer ? '<p class="panel-note">Reviewing the original evidence and the author’s reported value.</p>' : `<form id="claim-form" class="builder-form">
         <label class="builder-label">Claim title<input name="title" value="${safe(claim.title)}" maxlength="100"></label>
         <label class="builder-label">Operation<select name="operation">${Object.entries(OPERATIONS).map(([id, name]) =>
           `<option value="${id}" ${id === claim.op ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
@@ -155,12 +183,12 @@ function editor(claim) {
           placeholder="Exact decimal, fraction, true or false"></label>
         <div class="form-actions"><button type="submit" class="button primary">Recompute claim</button>
         <button type="button" class="button text-button" data-remove-claim>Remove claim</button></div>
-      </form>
+      </form>`}
       <div class="breakdown"><h3>Calculation breakdown</h3><dl class="details">
         ${breakdown}<div><dt>Operation</dt><dd>${safe(OPERATIONS[claim.op])}</dd></div>
         <div><dt>Reported</dt><dd>${safe(claim.expected || '—')}</dd></div>
         <div class="result-row"><dt>Exact result</dt><dd>${safe(shownValue(claim))}</dd></div>
-      </dl>${stateOperation(claim)}</div>
+      </dl>${stateOperation(claim)}${impact('claim', claim.id)}</div>
     </div>`;
 }
 
@@ -170,6 +198,7 @@ function sourceInspector(slot) {
   const evidence = source.evidence;
   const detail = evidence ? `<dl class="details source-details">
     <div><dt>Source</dt><dd>${safe(evidence.issuer)}</dd></div>
+    ${evidence.archive ? `<div><dt>Historical archive</dt><dd>${safe(evidence.archive)}</dd></div>` : ''}
     ${evidence.published ? `<div><dt>Published</dt><dd>${safe(displayDate(evidence.published))}</dd></div>` : ''}
     <div><dt>Primus capture</dt><dd>${safe(displayDate(evidence.captured))}</dd></div>
   </dl>
@@ -179,21 +208,31 @@ function sourceInspector(slot) {
   <a class="source-link" target="_blank" rel="noreferrer" href="${safe(evidence.source)}">Open source citation ↗</a>`
     : `<p class="explanation unresolved">${safe(source.reason)}</p>`;
   return `<header class="panel-head"><div><h2>Source inspector</h2><p>${safe(sourceName(slot))}</p></div>${badge(source.state)}</header>
-    <div class="inspector-body">${detail}
+    <div class="inspector-body">${detail}${impact('evidence', slot)}
       <div class="form-actions"><button type="button" class="button outline" data-inspect="edit">Back to claim</button>
-      <button type="button" class="button text-button" data-remove-source="${safe(slot)}">Remove proof</button></div>
+      ${reviewer ? '' : `<button type="button" class="button text-button" data-remove-source="${safe(slot)}">Remove proof</button>`}</div>
     </div>`;
 }
 
 function render(animate = false) {
-  const contexts = { manchester: 'Historical case · ClauseLatch archive · UK Find a Tender',
-    kraken: 'Historical case · RouteWitness archive · Kraken XBT/USDT' };
-  nodes['report-heading'].textContent = report.title || 'Untitled report';
-  nodes['report-context'].textContent = contexts[nodes['case-picker'].value] ?? 'Build claims from compatible historical Primus proofs.';
+  const contexts = { manchester: 'Historical test fixture · Archived by ClauseLatch · UK Find a Tender',
+    kraken: 'Historical test fixture · Archived by RouteWitness · Kraken XBT/USDT' };
+  nodes['report-heading'].textContent = report.title === 'Untitled report' && !review.claims.length && !evidenceSources().length ? 'Report workspace' : report.title || 'Untitled report';
+  nodes['report-context'].textContent = contexts[nodes['case-picker'].value] ?? 'Build and independently check report claims from their original signed evidence.';
   renderSources();
   renderClaims();
   graph(animate);
   nodes.inspector.innerHTML = shown.startsWith('source:') ? sourceInspector(shown.slice(7)) : editor(selectedClaim());
+  nodes['report-title'].readOnly = reviewer;
+  nodes['add-claim'].hidden = reviewer;
+  nodes.attach.hidden = reviewer;
+  get('new-report').hidden = reviewer;
+  nodes['review-mode'].setAttribute('aria-pressed', String(reviewer));
+  nodes['review-mode'].textContent = reviewer ? 'Exit reviewer mode' : 'Reviewer mode';
+  nodes.conflicts.hidden = review.conflicts.length === 0;
+  nodes.conflicts.innerHTML = review.conflicts.length ? `<h2>Evidence conflicts</h2><ul>${review.conflicts.map(item =>
+    `<li>${safe(item.left)} and ${safe(item.right)} are signed copies of the same release and disagree on ${safe(item.fields.join(', '))}. Their dependent claims are unresolved.</li>`).join('')}</ul>` : '';
+  renderRevision();
   nodes.export.disabled = false;
 }
 
@@ -256,9 +295,28 @@ nodes.inspector.addEventListener('submit', event => {
   changeReport();
   nodes.inspector.querySelector('button[type=submit]')?.focus({ preventScroll: true });
 });
-nodes['case-picker'].addEventListener('change', event => choose(event.target.value));
+nodes['case-picker'].addEventListener('change', async event => {
+  const id = event.target.value;
+  const request = ++workspaceRequest;
+  if (!samples.has(id)) {
+    try {
+      const response = await fetch('/evidence/citeoperand-' + id + '-report.json');
+      if (!response.ok) throw new Error('This fixture is unavailable.');
+      const fixture = importReport(await response.text());
+      if (request !== workspaceRequest) return;
+      samples.set(id, fixture);
+    } catch (error) {
+      if (request !== workspaceRequest) return;
+      event.target.value = [...samples].find(([, draft]) => draft === report)?.[0] ?? 'workspace';
+      feedback('Could not load the fixture. ' + error.message, true);
+      return;
+    }
+  }
+  choose(id);
+});
 let draftNumber = 0;
 get('new-report').addEventListener('click', () => {
+  workspaceRequest++;
   const id = 'draft-' + ++draftNumber;
   const title = 'Untitled report ' + draftNumber;
   samples.set(id, newReport(title));
@@ -269,14 +327,41 @@ get('new-report').addEventListener('click', () => {
 });
 nodes['report-title'].addEventListener('input', event => {
   report.title = event.target.value;
-  if (nodes['case-picker'].value.startsWith('draft-')) nodes['case-picker'].selectedOptions[0].text = report.title || 'Untitled report';
+  if (nodes['case-picker'].value === 'workspace' || nodes['case-picker'].value.startsWith('draft-')) nodes['case-picker'].selectedOptions[0].text = report.title || 'Untitled report';
   nodes['report-heading'].textContent = report.title || 'Untitled report';
+  renderRevision();
 });
 
 async function fileText(file, max) {
   if (!file || file.size > max) throw new Error('File is missing or exceeds the import limit.');
   return file.text();
 }
+nodes['review-mode'].addEventListener('click', () => {
+  reviewer = !reviewer;
+  changeReport();
+  feedback(reviewer ? 'Reviewer mode recomputed this report. Editing controls are locked.' : '');
+});
+nodes['save-baseline'].addEventListener('click', () => {
+  baseline = structuredClone(report);
+  renderRevision();
+  feedback('Baseline captured for this browser tab. Export the report to keep a portable copy.');
+});
+nodes['load-baseline'].addEventListener('click', () => nodes['baseline-file'].click());
+nodes['baseline-file'].addEventListener('change', async event => {
+  const [file] = event.target.files;
+  if (!file) return;
+  try {
+    baseline = importReport(await fileText(file, 320000));
+    comparing = true;
+    renderRevision();
+    feedback('Baseline imported and independently recomputed.');
+  } catch (error) { feedback('Baseline rejected. ' + error.message, true); }
+  finally { event.target.value = ''; }
+});
+nodes.compare.addEventListener('click', () => {
+  comparing = !comparing;
+  renderRevision();
+});
 nodes.import.addEventListener('click', () => nodes['bundle-file'].click());
 nodes.attach.addEventListener('click', () => nodes['proof-file'].click());
 nodes['bundle-file'].addEventListener('change', async event => {
@@ -284,7 +369,9 @@ nodes['bundle-file'].addEventListener('change', async event => {
   if (!file) return;
   try {
     const incoming = importReport(await fileText(file, 320000));
+    workspaceRequest++;
     samples.set('custom', incoming);
+    nodes['case-picker'].querySelector('[value="custom"]').hidden = false;
     nodes['case-picker'].value = 'custom';
     choose('custom');
     feedback('Report imported and recomputed from its original proof envelopes.');
@@ -350,27 +437,5 @@ nodes['verify-base'].addEventListener('click', async () => {
   }
 });
 
-const archive = async file => {
-  const response = await fetch('/evidence/' + file);
-  if (!response.ok) throw new Error('The bundled historical proof is unavailable.');
-  return response.json();
-};
-async function initialize() {
-  nodes['case-picker'].disabled = true;
-  samples.set('custom', report);
-  const files = [...Object.values(RELEASES).map(id => id + '.primus.json'), 'kraken-production-attestation.json'];
-  const responses = await Promise.allSettled(files.map(archive));
-  const [baseline, amendment, book] = responses.map(item => item.status === 'fulfilled' ? item.value : null);
-  samples.set('manchester', manchester(baseline, amendment));
-  samples.set('kraken', kraken(book));
-  nodes['case-picker'].disabled = false;
-  choose('manchester');
-  if (responses.some(item => item.status === 'rejected')) feedback('A bundled source could not be loaded. Its dependent claims remain unresolved.', true);
-  const official = document.createElement('a');
-  official.href = CASE_URL;
-  official.rel = 'noreferrer';
-  official.target = '_blank';
-  official.textContent = 'Manchester source record ↗';
-  document.querySelector('.footer').append(official);
-}
-initialize();
+samples.set('workspace', report);
+choose('workspace');

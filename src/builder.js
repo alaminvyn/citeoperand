@@ -1,4 +1,4 @@
-import { exactKeys, normalizeInstant, requireThat, verifyEvidence } from './proof.js';
+import { canonical, exactKeys, normalizeInstant, requireThat, verifyEvidence } from './proof.js';
 import { parseBundle as parseLegacy, SCHEMA as LEGACY } from './report.js';
 
 export const BUILDER_SCHEMA = 'citeoperand.report.v2';
@@ -146,6 +146,76 @@ function readField(item, fieldKey) {
     proofIds: [item.digest], role: item.role, published: item.published, field, evidence: item };
 }
 
+export function findEvidenceConflicts(sources) {
+  const slots = Object.entries(sources).filter(([, source]) => source.state === 'verified' && source.evidence.domain === 'procurement');
+  const conflicts = [];
+  for (const [index, [left, a]] of slots.entries()) {
+    for (const [right, b] of slots.slice(index + 1)) {
+      if (a.evidence.source !== b.evidence.source) continue;
+      const fields = Object.keys(a.evidence.fields).filter(field => {
+        const first = a.evidence.fields[field];
+        const second = b.evidence.fields[field];
+        if (second === undefined) return false;
+        if (['deadline', 'published'].includes(field)) return normalizeInstant(first) !== normalizeInstant(second);
+        if (field === 'amount' && /^\d+(?:\.\d+)?$/.test(first) && /^\d+(?:\.\d+)?$/.test(second)) {
+          return first.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') !== second.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+        }
+        return first !== second;
+      });
+      if (fields.length) conflicts.push({ left, right, fields });
+    }
+  }
+  return conflicts;
+}
+
+export function downstreamClaims(claims, kind, id) {
+  const found = new Set();
+  const pending = [{ kind, id }];
+  for (const next of pending) {
+    for (const claim of claims) {
+      if (found.has(claim.id) || (kind === 'claim' && claim.id === id)) continue;
+      if (!claim.operands.some(input => input?.[next.kind] === next.id)) continue;
+      found.add(claim.id);
+      pending.push({ kind: 'claim', id: claim.id });
+    }
+  }
+  return claims.filter(claim => found.has(claim.id));
+}
+
+export function compareReports(before, after) {
+  const earlier = recomputeReport(before);
+  const current = recomputeReport(after);
+  const oldClaims = new Map(earlier.claims.map(claim => [claim.id, claim]));
+  const newClaims = new Map(current.claims.map(claim => [claim.id, claim]));
+  const sourceChanges = [...new Set([...Object.keys(before.evidence), ...Object.keys(after.evidence)])].flatMap(id => {
+    const a = earlier.sources[id];
+    const b = current.sources[id];
+    if (canonical(before.evidence[id]) === canonical(after.evidence[id])) return [];
+    return [{ id, detail: !a ? 'Proof added' : !b ? 'Proof removed' : 'Proof envelope replaced',
+      before: a?.state ?? 'absent', after: b?.state ?? 'absent' }];
+  });
+  const claimChanges = [...new Set([...oldClaims.keys(), ...newClaims.keys()])].flatMap(id => {
+    const a = oldClaims.get(id);
+    const b = newClaims.get(id);
+    const changes = [];
+    if (!a || !b) changes.push(a ? 'Claim removed' : 'Claim added');
+    else {
+      if (a.title !== b.title) changes.push('Title changed');
+      if (a.expected !== b.expected) changes.push(`Reported value: ${a.expected || 'blank'} → ${b.expected || 'blank'}`);
+      if (a.op !== b.op) changes.push(`Operation: ${OPERATIONS[a.op]} → ${OPERATIONS[b.op]}`);
+      if (canonical(a.operands) !== canonical(b.operands)) changes.push('Operand references changed');
+      if (a.unit !== b.unit || a.computed !== b.computed) {
+        const result = claim => claim.computed === null ? '—' : [claim.computed, claim.unit === 'boolean' ? '' : claim.unit].filter(Boolean).join(' ');
+        changes.push(`Exact result: ${result(a)} → ${result(b)}`);
+      }
+      if (a.state !== b.state) changes.push(`Verification: ${a.state} → ${b.state}`);
+      if (b.reason && a.reason !== b.reason) changes.push(b.reason);
+    }
+    return changes.length ? [{ id, title: (b ?? a).title, changes }] : [];
+  });
+  return { sourceChanges, claimChanges, titleChanged: before.title !== after.title };
+}
+
 function calculate(op, [a, b]) {
   if (op === 'value') {
     requireThat(a.unit !== 'instant', 'Use elapsed hours or a comparison for an instant.');
@@ -195,6 +265,8 @@ export function recomputeReport(report) {
     try { return [slot, { state: 'verified', evidence: verifyEvidence(proof) }]; }
     catch (error) { return [slot, { state: 'rejected', reason: error.message }]; }
   }));
+  const conflicts = findEvidenceConflicts(sources);
+  const conflicted = new Map(conflicts.flatMap(({ left, right, fields }) => [[left, fields], [right, fields]]));
   const cache = new Map();
   const visiting = new Set();
   const byId = new Map(report.claims.map(claim => [claim.id, claim]));
@@ -214,8 +286,10 @@ export function recomputeReport(report) {
             requireThat(parent.state === 'supported', `Upstream claim “${parent.title}” is ${parent.state}.${parent.reason ? ' ' + parent.reason.slice(0, 180) : ''}`);
             return { ref: input, resolved: parent.typed };
           }
-          const source = sources[input.evidence];
+          const source = Object.hasOwn(sources, input.evidence) ? sources[input.evidence] : undefined;
           requireThat(source?.state === 'verified', source?.reason ?? 'Referenced evidence is missing.');
+          const disputes = conflicted.get(input.evidence);
+          requireThat(!disputes, 'Authenticated copies of this release disagree on ' + disputes?.join(', ') + '. Resolve the evidence conflict before using this release.');
           return { ref: input, resolved: readField(source.evidence, input.field) };
         } catch (error) { return { ref: input, reason: error.message }; }
       });
@@ -238,7 +312,7 @@ export function recomputeReport(report) {
     cache.set(id, output);
     return output;
   }
-  return { sources, claims: report.claims.map(claim => visit(claim.id)) };
+  return { sources, conflicts, claims: report.claims.map(claim => visit(claim.id)) };
 }
 
 export function operandText(input) {

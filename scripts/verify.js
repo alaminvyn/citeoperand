@@ -10,13 +10,15 @@ try {
   console.log(JSON.stringify({
     report: report.title,
     sources: Object.fromEntries(Object.entries(verified.sources).map(([role, source]) => [role, {
-      state: source.state, id: source.evidence?.id, digest: source.evidence?.digest, reason: source.reason
+      state: source.state, id: source.evidence?.id, digest: source.evidence?.digest, archive: source.evidence?.archive, reason: source.reason
     }])),
+    conflicts: verified.conflicts,
     claims: verified.claims.map(({ id, computed, expected, state, unit, reason, inputs }) => ({
       id, computed, expected, state, unit, reason, inputs: inputs.map(input => input.ref ?? null)
     }))
   }, null, 2));
-  if (!verified.claims.length || verified.claims.some(claim => claim.state !== 'supported')) process.exitCode = 1;
+  if (!verified.claims.length || verified.conflicts.length || verified.claims.some(claim => claim.state !== 'supported') ||
+    Object.values(verified.sources).some(source => source.state !== 'verified')) process.exitCode = 1;
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

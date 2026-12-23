@@ -28,11 +28,14 @@
         <p class="lede" id="report-context">Build reproducible claims from original Primus attestations.</p>
       </div>
       <div class="case-controls">
-        <label for="case-picker">Open a report</label>
+        <label for="case-picker">Workspace or historical fixture</label>
         <select id="case-picker">
-          <option value="manchester">Manchester procurement · Historical</option>
-          <option value="kraken">Kraken liquidity · Historical</option>
-          <option value="custom">Custom report</option>
+          <option value="workspace">Untitled report</option>
+          <option value="custom" hidden>Imported report</option>
+          <optgroup label="Historical test fixtures">
+            <option value="manchester">Manchester · ClauseLatch</option>
+            <option value="kraken">Kraken · RouteWitness</option>
+          </optgroup>
         </select>
         <label for="report-title">Report title</label>
         <input id="report-title" maxlength="120" value="">
@@ -40,6 +43,16 @@
       </div>
     </section>
     <p id="feedback" class="feedback" role="status" hidden></p>
+    <section class="review-tools" aria-label="Reviewer and revision controls">
+      <button type="button" class="button outline compact" id="review-mode" aria-pressed="false">Reviewer mode</button>
+      <button type="button" class="button outline compact" id="save-baseline">Capture baseline</button>
+      <button type="button" class="button outline compact" id="load-baseline">Import baseline</button>
+      <button type="button" class="button outline compact" id="compare" aria-expanded="false" aria-controls="revision" disabled>Compare versions</button>
+      <input type="file" id="baseline-file" accept="application/json,.json" hidden>
+      <span id="baseline-name" class="panel-note" role="status"></span>
+    </section>
+    <section id="revision" class="revision-panel" aria-label="Report version changes" hidden></section>
+    <section id="conflicts" class="revision-panel" aria-label="Evidence conflicts" hidden></section>
     <div class="builder">
       <aside class="library" aria-label="Report builder">
         <section class="side-panel">

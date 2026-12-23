@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { derived, importReport, kraken, manchester, newReport, recomputeReport, ref } from '../src/builder.js';
+import { compareReports, derived, downstreamClaims, findEvidenceConflicts, importReport, kraken, manchester, newReport, recomputeReport, ref } from '../src/builder.js';
 
 const read = async file => JSON.parse(await readFile(new URL('../public/evidence/' + file, import.meta.url), 'utf8'));
 const before = await read('009845-2026.primus.json');
@@ -74,4 +74,33 @@ test('legacy Manchester bundles migrate and unknown operations or computed overr
   delete report.claims[0].computed;
   report.claims[0].op = 'eval';
   assert.throws(() => importReport(JSON.stringify(report)), /malformed/i);
+});
+
+test('a revision explains an invalid proof and every changed downstream claim', () => {
+  const original = kraken(book);
+  original.claims.push(extra('derived-spread', 'value', [derived('spread')], '0.1'));
+  original.claims.push(extra('second-hop', 'value', [derived('derived-spread')], '0.1'));
+  const changed = structuredClone(original);
+  changed.evidence['order-book'].data = changed.evidence['order-book'].data.replace('58549.90000', '58550.90000');
+  const diff = compareReports(original, changed);
+  assert.deepEqual(diff.sourceChanges, [{ id: 'order-book', detail: 'Proof envelope replaced', before: 'verified', after: 'rejected' }]);
+  assert.deepEqual(downstreamClaims(original.claims, 'claim', 'spread').map(claim => claim.id), ['derived-spread', 'second-hop']);
+  assert.equal(downstreamClaims(original.claims, 'evidence', 'order-book').length, 5);
+  assert.equal(diff.claimChanges.length, 5);
+  assert.ok(diff.claimChanges.at(-1).changes.some(change => change.includes('supported → unresolved')));
+  assert.deepEqual(compareReports(original, original).claimChanges, []);
+});
+
+test('conflict policy compares two authenticated copies of one release and ignores normal amendments', () => {
+  const fixtures = recomputeReport(manchester(before, after)).sources;
+  const sameRelease = structuredClone(fixtures.baseline);
+  sameRelease.evidence.fields.amount = '750000.00';
+  assert.deepEqual(findEvidenceConflicts({ ...fixtures, copy: sameRelease }), []);
+  // Exercise the policy after authentication using an in-memory model only.
+  sameRelease.evidence.fields.amount = '750001';
+  assert.deepEqual(findEvidenceConflicts({ ...fixtures, copy: sameRelease }), [
+    { left: 'baseline', right: 'copy', fields: ['amount'] }
+  ]);
+  sameRelease.state = 'rejected';
+  assert.deepEqual(findEvidenceConflicts({ ...fixtures, copy: sameRelease }), []);
 });

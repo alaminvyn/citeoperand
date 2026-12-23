@@ -4,6 +4,11 @@ export const SIGNER = '0x5Ed3176045F68617B0958a61ac1868875C98C14d';
 export const SOURCE_ROOT = 'https://www.find-tender.service.gov.uk/api/1.0/ocdsReleasePackages/';
 export const CASE_URL = 'https://www.find-tender.service.gov.uk/api/1.0/ocdsRecordPackages/ocds-h6vhtk-06469e';
 export const RELEASES = Object.freeze({ baseline: '009845-2026', amendment: '014535-2026' });
+const ARCHIVES = new Map([
+  ['0x2c48863e3d7647c66b5a49ca08e78f53316549f0dac0b048de155daa68b383fb', 'ClauseLatch'],
+  ['0xd0b238bd33f9a4e4f552dcc25fdd87ad310040f57c609b55e5414cf88cecbb66', 'ClauseLatch'],
+  ['0x1ebb279ee756809fe1d3882255700ef9f565981714c84c44aff19d620a4744f5', 'RouteWitness']
+]);
 
 export function requireThat(condition, message) {
   if (!condition) throw new Error(message);
@@ -86,7 +91,7 @@ function authenticate(proof, source, expected) {
   requireThat(exactKeys(fields, expected.map(item => item.keyName)) &&
     Object.values(fields).every(value => typeof value === 'string' && value.length > 0 && value.length <= 1024),
     'Unexpected signed field values.');
-  return { source, digest, fields, captured: new Date(proof.timestamp).toISOString(), proof };
+  return { source, digest, fields, captured: new Date(proof.timestamp).toISOString(), archive: ARCHIVES.get(digest), proof };
 }
 
 function procurement(proof) {
