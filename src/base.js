@@ -11,8 +11,8 @@ const abi = new Interface([
 ]);
 
 export async function verifyOnBase(sources, transport = fetch) {
-  const evidence = ['baseline', 'amendment'].map(role => sources[role]?.evidence);
-  requireThat(evidence.every(Boolean), 'Both proofs must pass offline verification first.');
+  const evidence = Object.values(sources).map(source => source?.evidence);
+  requireThat(evidence.length > 0 && evidence.every(Boolean), 'All included proofs must pass offline verification first.');
   let id = 0;
   async function rpc(method, params = []) {
     const response = await transport(BASE_RPC, {

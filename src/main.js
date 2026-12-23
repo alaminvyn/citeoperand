@@ -1,228 +1,376 @@
 import './style.css';
 import { BASE_EXPLORER, BASE_VERIFIER, verifyOnBase } from './base.js';
-import { CASE_URL, RELEASES } from './proof.js';
-import { createBundle, MAX_BUNDLE_BYTES, parseBundle, recompute } from './report.js';
+import { CASE_URL, RELEASES, verifyEvidence } from './proof.js';
+import { OPERATIONS, blankClaim, importReport, kraken, manchester, newReport, operandText, recomputeReport, selectableFields } from './builder.js';
 
-const nodes = Object.fromEntries(
-  ['claims', 'graph', 'inspector', 'feedback', 'base-feedback', 'verify-base', 'bundle-file', 'import', 'export']
-    .map(id => [id, document.getElementById(id)])
-);
-let bundle;
-let review;
-let selected = 'deadline';
-let inspection = 'calculation';
-let revision = 0;
+const get = id => document.getElementById(id);
+const nodes = Object.fromEntries(['report-heading', 'report-context', 'case-picker', 'report-title', 'feedback', 'sources',
+  'claims', 'graph', 'inspector', 'base-feedback', 'verify-base', 'attach', 'add-claim', 'proof-file', 'bundle-file',
+  'import', 'export'].map(id => [id, get(id)]));
+const samples = new Map();
+let report = newReport();
+let review = recomputeReport(report);
+let selected = null;
+let shown = 'edit';
 let basePending = false;
+let version = 0;
 
 const safe = value => String(value ?? '—').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-const stateNames = { supported: 'Supported', contradicted: 'Contradicted', unresolved: 'Unresolved',
-  verified: 'Signature verified', rejected: 'Proof rejected', missing: 'Proof missing' };
-const labels = { baseline: 'Original notice', amendment: 'Amendment' };
-const badge = state => `<span class="badge ${state}"><span aria-hidden="true"></span>${stateNames[state]}</span>`;
-const amount = value => {
-  const [whole, fraction] = String(value).split('.');
-  const negative = whole.startsWith('-');
-  const digits = (negative ? whole.slice(1) : whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return (negative ? '−' : '') + '£' + digits + (fraction ? '.' + fraction : '');
-};
-const claimValue = (claim, value) => value === null ? 'Unresolved' :
-  claim.unit === 'GBP' ? amount(value) : `${value} <small>h</small>`;
-const instantDisplay = value => new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  timeZone: 'UTC', hourCycle: 'h23'
-}).format(new Date(value)).replace(',', ' ·') + ' UTC';
+const labels = { supported: 'Supported', contradicted: 'Contradicted', unresolved: 'Unresolved',
+  verified: 'Signature verified', rejected: 'Rejected' };
+const badge = state => `<span class="badge ${state}"><span aria-hidden="true"></span>${labels[state]}</span>`;
+const shownValue = claim => claim.computed === null ? '—' :
+  claim.unit === 'boolean' ? claim.computed : `${claim.computed} ${claim.unit}`;
+const displayDate = value => new Date(value).toISOString().replace('T', ' ').replace(/\.\d{3}Z|Z$/, ' UTC');
+const sourceName = slot => review.sources[slot]?.evidence?.id ?? slot;
+const selectedClaim = () => review.claims.find(claim => claim.id === selected);
+const evidenceSources = () => Object.values(review.sources);
+const baseReady = () => evidenceSources().length > 0 && evidenceSources().every(source => source.state === 'verified');
 
-function feedback(text, kind = '') {
+function feedback(text, error = false) {
+  nodes.feedback.className = 'feedback' + (error ? ' error' : '');
   nodes.feedback.textContent = text;
-  nodes.feedback.className = 'feedback ' + kind;
   nodes.feedback.hidden = !text;
 }
-
-function claimCard(claim) {
-  return `<article class="claim-card ${claim.id === selected ? 'selected' : ''}" data-state="${claim.state}">
-    <button type="button" class="claim-select" data-claim="${claim.id}" aria-pressed="${claim.id === selected}">
-      <span class="claim-top"><span>${claim.label}</span>${badge(claim.state)}</span>
-      <span class="claim-metric">${claimValue(claim, claim.computed)}</span>
-      <span class="claim-caption">${claim.id === 'deadline' ? 'Elapsed between signed deadlines' : 'Difference between signed GBP estimates'}</span>
-    </button>
-  </article>`;
-}
-
-function graphNode(topic, type, title, secondary, state) {
-  return `<button type="button" class="graph-node ${state}" data-inspect="${topic}" aria-pressed="${inspection === topic}">
-    <span class="node-type"><span></span>${type}</span><strong>${safe(title)}</strong><small>${safe(secondary)}</small>
-  </button>`;
-}
-
-function drawGraph(claim, animate) {
-  const operation = claim.id === 'deadline' ? 'Elapsed hours' : 'GBP difference';
-  const sourceNodes = ['baseline', 'amendment'].map(role => {
-    const source = review.sources[role];
-    return graphNode(role, labels[role], RELEASES[role], stateNames[source.state], source.state);
-  }).join('');
-  const connection = claim.state === 'unresolved' ? 'inactive' : claim.state;
-  nodes.graph.innerHTML = `<header class="panel-head"><div><h3>Dependency graph</h3><p>${claim.label}</p></div>
-    <span class="path-key"><i></i> Signed input</span></header>
-    <div class="graph-body ${animate ? 'reveal-path' : ''} ${connection}">
-      <svg class="connections" viewBox="0 0 600 210" aria-hidden="true" preserveAspectRatio="none">
-        <path d="M174 54 C206 54 196 105 226 105" pathLength="1"/>
-        <path d="M174 157 C206 157 196 105 226 105" pathLength="1"/>
-        <path d="M374 105 H427" pathLength="1"/>
-      </svg>
-      <div class="graph-group inputs">${sourceNodes}</div>
-      <div class="graph-group">${graphNode('calculation', 'Calculation', operation, 'Typed operation', connection)}</div>
-      <div class="graph-group">${graphNode('claim', 'Report claim', claim.computed === null ? 'Unresolved' :
-        claim.id === 'deadline' ? claim.computed + ' hours' : amount(claim.computed), stateNames[claim.state], claim.state)}</div>
-    </div>
-    <p class="graph-note">Select a node to inspect its evidence or calculation.</p>`;
-}
-
-function calculationDetails(claim) {
-  const baseline = review.sources.baseline.evidence;
-  const amendment = review.sources.amendment.evidence;
-  const date = claim.id === 'deadline';
-  const sourceValue = item => item ? date ? instantDisplay(item.deadline) : amount(item.fields.amount) : 'Unavailable';
-  return `<h3>${inspection === 'claim' ? 'Report claim' : 'Calculation'}</h3>
-    <p class="inspector-subtitle">${date ? 'Amended deadline minus original deadline' : 'Amended estimate minus original estimate'}</p>
-    <dl class="details">
-      <div><dt>Amendment</dt><dd>${safe(sourceValue(amendment))}</dd></div>
-      <div><dt>Original</dt><dd>${safe(sourceValue(baseline))}</dd></div>
-      <div class="result-row"><dt>Recomputed</dt><dd>${claimValue(claim, claim.computed)}</dd></div>
-    </dl>${claim.reason ? `<p class="reason">${safe(claim.reason)}</p>` : ''}
-    <form id="assertion-form" class="assertion">
-      <label for="assertion-value">Reported value <span>${claim.unit}</span></label>
-      <div><input id="assertion-value" name="value" value="${safe(claim.expected)}" maxlength="36" inputmode="decimal" autocomplete="off">
-      <button class="button outline" type="submit">Recompute</button></div>
-    </form>`;
-}
-
-function sourceDetails(role) {
-  const source = review.sources[role];
-  const item = source.evidence;
-  const body = item ? `<dl class="details source-details">
-    <div><dt>Release ID</dt><dd>${item.id}</dd></div>
-    <div><dt>Published</dt><dd>${instantDisplay(item.published)}</dd></div>
-    <div><dt>Primus capture</dt><dd>${instantDisplay(item.captured)}</dd></div>
-    <div><dt>Signed deadline</dt><dd><code>${safe(item.fields.deadline)}</code></dd></div>
-    <div><dt>Signed estimate</dt><dd>${safe(amount(item.fields.amount))} ${safe(item.fields.currency)}</dd></div>
-  </dl>
-  <details class="digest"><summary>Signed proof digest</summary><code>${item.digest}</code></details>
-  <a class="source-link" href="${item.source}" target="_blank" rel="noreferrer">Open official release ↗</a>`
-    : `<p class="reason">${safe(source.reason)}</p>`;
-  return `<h3>${labels[role]}</h3><p class="inspector-subtitle">UK Find a Tender · ClauseLatch evidence archive</p>${badge(source.state)}${body}`;
-}
-
-function render(animate = false, restoreFocus) {
-  const claim = review.claims.find(item => item.id === selected);
-  nodes.claims.innerHTML = review.claims.map(claimCard).join('');
-  drawGraph(claim, animate);
-  nodes.inspector.innerHTML = `<header class="panel-head inspector-head"><span>Inspector</span>${badge(claim.state)}</header>
-    <div class="inspector-body">${inspection === 'baseline' || inspection === 'amendment' ?
-      sourceDetails(inspection) : calculationDetails(claim)}</div>`;
-  nodes['verify-base'].disabled = basePending || !Object.values(review.sources).every(source => source.state === 'verified');
-  nodes.export.disabled = false;
-  if (restoreFocus) document.querySelector(restoreFocus)?.focus({ preventScroll: true });
-}
-
-function load(value, imported = false) {
-  review = recompute(value);
-  bundle = value;
-  revision++;
+function changeReport() {
+  version++;
   basePending = false;
   nodes['base-feedback'].hidden = true;
-  if (imported) feedback('Bundle loaded. Claims were recomputed on this device.');
+  review = recomputeReport(report);
+  if (!selectedClaim()) {
+    selected = review.claims[0]?.id ?? null;
+    if (shown === 'graph') shown = 'edit';
+  }
   render(true);
 }
+function choose(sample) {
+  const draft = samples.get(sample);
+  if (!draft) return;
+  report = draft;
+  selected = null;
+  shown = 'edit';
+  nodes['report-title'].value = report.title;
+  feedback('');
+  changeReport();
+}
+function stateOperation(claim) {
+  return claim.reason ? `<p class="explanation ${claim.state}">${safe(claim.reason)}</p>` :
+    claim.state === 'contradicted' ? '<p class="explanation contradicted">The reported value differs from the exact result.</p>' : '';
+}
+function renderSources() {
+  const entries = Object.entries(review.sources);
+  nodes.sources.innerHTML = entries.length ? entries.map(([slot, source]) =>
+    `<div class="library-item ${shown === 'source:' + slot ? 'selected' : ''}">
+      <button class="library-select" data-source="${safe(slot)}" type="button" aria-pressed="${shown === 'source:' + slot}">
+        <strong>${safe(sourceName(slot))}</strong><small>${safe(source.evidence?.issuer ?? 'Unsupported or invalid proof')}</small>
+        ${badge(source.state)}
+      </button>
+    </div>`).join('') : '<p class="empty-note">Attach an original Primus attestation.</p>';
+  nodes.attach.disabled = entries.length >= 12;
+  nodes['verify-base'].disabled = basePending || !baseReady();
+}
+function renderClaims() {
+  nodes.claims.innerHTML = review.claims.length ? review.claims.map(claim => `<button class="claim-row ${claim.id === selected ? 'selected' : ''}" type="button"
+    data-claim="${claim.id}" aria-pressed="${claim.id === selected}">
+      <span><strong>${safe(claim.title || 'Untitled claim')}</strong><small>${safe(OPERATIONS[claim.op])}</small></span>
+      ${badge(claim.state)}
+    </button>`).join('') : '<p class="empty-note">Add a claim to choose its evidence operands.</p>';
+  nodes['add-claim'].disabled = review.claims.length >= 20;
+}
+function graphNode(kind, heading, value, state, action) {
+  const target = action || 'edit';
+  return `<button type="button" class="graph-node ${state}" data-inspect="${safe(target)}" aria-pressed="${shown === target}">
+    <span class="node-type"><span></span>${safe(kind)}</span><strong>${safe(heading)}</strong><small>${safe(value)}</small></button>`;
+}
+function graph(animate) {
+  const claim = selectedClaim();
+  if (!claim) {
+    nodes.graph.innerHTML = '<header class="panel-head"><h2>Evidence trail</h2></header><p class="panel-empty">Select or add a claim to see which signed fields it depends on.</p>';
+    return;
+  }
+  const connections = claim.state === 'unresolved' ? 'inactive' : claim.state;
+  const inputs = claim.inputs.map(input => {
+    const dependency = input.ref;
+    if (dependency && Object.hasOwn(dependency, 'claim')) {
+      const upstream = review.claims.find(item => item.id === dependency.claim);
+      return graphNode('Upstream claim', upstream?.title ?? 'Missing claim', operandText(input),
+        input.resolved ? 'verified' : 'unresolved', 'claim:' + dependency.claim);
+    }
+    if (dependency) return graphNode('Signed field', input.resolved?.field?.name ?? dependency.field,
+      operandText(input), input.resolved ? 'verified' : 'unresolved', 'source:' + dependency.evidence);
+    return graphNode('Signed input', 'Choose operand', 'Unresolved', 'unresolved', 'edit');
+  });
+  const single = claim.operands.length === 1;
+  nodes.graph.innerHTML = `<header class="panel-head"><div><h2>Evidence trail</h2><p>${safe(claim.title || 'Untitled claim')}</p></div>${badge(claim.state)}</header>
+    <div class="graph-body ${connections} ${animate ? 'reveal-path' : ''}">
+      <svg class="connections" viewBox="0 0 600 210" aria-hidden="true" preserveAspectRatio="none">
+        <path d="${single ? 'M174 105 H226' : 'M174 54 C206 54 196 105 226 105'}" pathLength="1"/>
+        ${single ? '' : '<path d="M174 157 C206 157 196 105 226 105" pathLength="1"/>'}
+        <path d="M374 105 H427" pathLength="1"/>
+      </svg>
+      <div class="graph-group inputs">${inputs.join('')}</div>
+      <div class="graph-group">${graphNode('Calculation', OPERATIONS[claim.op], 'Typed operation', connections, 'edit')}</div>
+      <div class="graph-group">${graphNode('Report claim', shownValue(claim), labels[claim.state], claim.state, 'edit')}</div>
+    </div>`;
+}
 
-nodes.claims.addEventListener('click', event => {
-  const control = event.target.closest('[data-claim]');
-  if (!control) return;
-  selected = control.dataset.claim;
-  inspection = 'calculation';
-  render(true, `[data-claim="${selected}"]`);
+function optionsFor(claim, selectedOperand) {
+  const encode = input => JSON.stringify(input);
+  const same = input => encode(input) === encode(selectedOperand);
+  let matched = !selectedOperand;
+  const option = (input, label) => {
+    const selected = same(input);
+    matched ||= selected;
+    return `<option value="${safe(encode(input))}" ${selected ? 'selected' : ''}>${safe(label)}</option>`;
+  };
+  let options = '<option value="">Choose an authenticated field or a claim</option>';
+  for (const [slot, source] of Object.entries(review.sources)) {
+    if (source.state !== 'verified') continue;
+    options += `<optgroup label="${safe(sourceName(slot))}">${selectableFields(source.evidence).map(field =>
+      option({ evidence: slot, field: field.key }, field.name + ' · ' + field.unit)).join('')}</optgroup>`;
+  }
+  const others = report.claims.filter(other => other.id !== claim.id);
+  if (others.length) options += `<optgroup label="Other claims">${others.map(other =>
+    option({ claim: other.id }, other.title || 'Untitled claim')).join('')}</optgroup>`;
+  if (!matched) options += `<option value="${safe(encode(selectedOperand))}" selected>Existing reference · Unavailable</option>`;
+  return options;
+}
+
+function editor(claim) {
+  if (!claim) return '<div class="inspector-body"><h3>Claim inspector</h3><p class="empty-note">Select a claim or an evidence record to inspect it.</p></div>';
+  const operands = [0, 1].map(index =>
+    `<label class="builder-label" ${index === 1 && claim.op === 'value' ? 'hidden' : ''} data-operand-row="${index}">
+      Operand ${index + 1}<select name="operand${index}">${optionsFor(claim, claim.operands[index])}</select></label>`).join('');
+  const breakdown = claim.inputs.map((input, index) =>
+    `<div><dt>Operand ${index + 1}</dt><dd>${safe(operandText(input))}</dd></div>`).join('');
+  return `<header class="panel-head"><div><h2>Claim inspector</h2><p>${safe(claim.title || 'Untitled claim')}</p></div>${badge(claim.state)}</header>
+    <div class="inspector-body editor-grid">
+      <form id="claim-form" class="builder-form">
+        <label class="builder-label">Claim title<input name="title" value="${safe(claim.title)}" maxlength="100"></label>
+        <label class="builder-label">Operation<select name="operation">${Object.entries(OPERATIONS).map(([id, name]) =>
+          `<option value="${id}" ${id === claim.op ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+        ${operands}
+        <label class="builder-label">Reported value<input name="expected" value="${safe(claim.expected)}" maxlength="100"
+          placeholder="Exact decimal, fraction, true or false"></label>
+        <div class="form-actions"><button type="submit" class="button primary">Recompute claim</button>
+        <button type="button" class="button text-button" data-remove-claim>Remove claim</button></div>
+      </form>
+      <div class="breakdown"><h3>Calculation breakdown</h3><dl class="details">
+        ${breakdown}<div><dt>Operation</dt><dd>${safe(OPERATIONS[claim.op])}</dd></div>
+        <div><dt>Reported</dt><dd>${safe(claim.expected || '—')}</dd></div>
+        <div class="result-row"><dt>Exact result</dt><dd>${safe(shownValue(claim))}</dd></div>
+      </dl>${stateOperation(claim)}</div>
+    </div>`;
+}
+
+function sourceInspector(slot) {
+  const source = review.sources[slot];
+  if (!source) return editor(selectedClaim());
+  const evidence = source.evidence;
+  const detail = evidence ? `<dl class="details source-details">
+    <div><dt>Source</dt><dd>${safe(evidence.issuer)}</dd></div>
+    ${evidence.published ? `<div><dt>Published</dt><dd>${safe(displayDate(evidence.published))}</dd></div>` : ''}
+    <div><dt>Primus capture</dt><dd>${safe(displayDate(evidence.captured))}</dd></div>
+  </dl>
+  <div class="signed-fields">${selectableFields(evidence).map(field => `<div><strong>${safe(field.name)}</strong>
+    <span>${safe(field.raw)} <small>${safe(field.unit === 'instant' ? '' : field.unit)}</small></span></div>`).join('')}</div>
+  <details class="digest"><summary>Proof digest</summary><code>${evidence.digest}</code></details>
+  <a class="source-link" target="_blank" rel="noreferrer" href="${safe(evidence.source)}">Open source citation ↗</a>`
+    : `<p class="explanation unresolved">${safe(source.reason)}</p>`;
+  return `<header class="panel-head"><div><h2>Source inspector</h2><p>${safe(sourceName(slot))}</p></div>${badge(source.state)}</header>
+    <div class="inspector-body">${detail}
+      <div class="form-actions"><button type="button" class="button outline" data-inspect="edit">Back to claim</button>
+      <button type="button" class="button text-button" data-remove-source="${safe(slot)}">Remove proof</button></div>
+    </div>`;
+}
+
+function render(animate = false) {
+  const contexts = { manchester: 'Historical case · ClauseLatch archive · UK Find a Tender',
+    kraken: 'Historical case · RouteWitness archive · Kraken XBT/USDT' };
+  nodes['report-heading'].textContent = report.title || 'Untitled report';
+  nodes['report-context'].textContent = contexts[nodes['case-picker'].value] ?? 'Build claims from compatible historical Primus proofs.';
+  renderSources();
+  renderClaims();
+  graph(animate);
+  nodes.inspector.innerHTML = shown.startsWith('source:') ? sourceInspector(shown.slice(7)) : editor(selectedClaim());
+  nodes.export.disabled = false;
+}
+
+function inspect(target) {
+  if (target.startsWith('claim:')) {
+    const id = target.slice(6);
+    if (review.claims.some(claim => claim.id === id)) selected = id;
+    shown = 'edit';
+  } else shown = target;
+  render(true);
+  nodes.inspector.querySelector('h2, h3')?.setAttribute('tabindex', '-1');
+  nodes.inspector.querySelector('h2, h3')?.focus({ preventScroll: true });
+}
+const listen = (node, selector, action) => node.addEventListener('click', event => {
+  const control = event.target.closest(selector);
+  if (control) action(control);
 });
-nodes.graph.addEventListener('click', event => {
-  const control = event.target.closest('[data-inspect]');
-  if (!control) return;
-  inspection = control.dataset.inspect;
-  render(true, `[data-inspect="${inspection}"]`);
+listen(nodes.sources, '[data-source]', control => inspect('source:' + control.dataset.source));
+listen(nodes.claims, '[data-claim]', control => {
+  selected = control.dataset.claim;
+  shown = 'edit';
+  render(true);
+  nodes.claims.querySelector(`[data-claim="${selected}"]`)?.focus({ preventScroll: true });
+});
+listen(nodes.graph, '[data-inspect]', control => inspect(control.dataset.inspect));
+listen(nodes.inspector, '[data-inspect]', control => inspect(control.dataset.inspect));
+listen(nodes.inspector, '[data-remove-claim]', () => {
+  report.claims = report.claims.filter(claim => claim.id !== selected);
+  shown = 'edit';
+  changeReport();
+});
+listen(nodes.inspector, '[data-remove-source]', control => {
+  delete report.evidence[control.dataset.removeSource];
+  shown = 'edit';
+  changeReport();
+  feedback('Proof removed. Claims that reference it remain in the report.');
+});
+nodes['add-claim'].addEventListener('click', () => {
+  let suffix = report.claims.length + 1;
+  while (report.claims.some(claim => claim.id === 'claim-' + suffix)) suffix++;
+  selected = 'claim-' + suffix;
+  report.claims.push(blankClaim(selected));
+  shown = 'edit';
+  changeReport();
+  nodes.inspector.querySelector('input[name=title]')?.focus();
+});
+nodes.inspector.addEventListener('change', event => {
+  if (event.target.name === 'operation') nodes.inspector.querySelector('[data-operand-row="1"]').hidden = event.target.value === 'value';
 });
 nodes.inspector.addEventListener('submit', event => {
-  if (event.target.id !== 'assertion-form') return;
+  if (event.target.id !== 'claim-form') return;
   event.preventDefault();
-  bundle.claims[selected] = new FormData(event.target).get('value').trim();
-  review = recompute(bundle);
-  render(true, '#assertion-value');
+  const values = new FormData(event.target);
+  const operand = index => JSON.parse(values.get('operand' + index) || 'null');
+  const claim = report.claims.find(item => item.id === selected);
+  claim.title = values.get('title').trim();
+  claim.op = values.get('operation');
+  claim.operands = claim.op === 'value' ? [operand(0)] : [operand(0), operand(1)];
+  claim.expected = values.get('expected').trim();
+  changeReport();
+  nodes.inspector.querySelector('button[type=submit]')?.focus({ preventScroll: true });
 });
+nodes['case-picker'].addEventListener('change', event => choose(event.target.value));
+let draftNumber = 0;
+get('new-report').addEventListener('click', () => {
+  const id = 'draft-' + ++draftNumber;
+  const title = 'Untitled report ' + draftNumber;
+  samples.set(id, newReport(title));
+  nodes['case-picker'].add(new Option(title, id));
+  nodes['case-picker'].value = id;
+  choose(id);
+  nodes['report-title'].focus();
+});
+nodes['report-title'].addEventListener('input', event => {
+  report.title = event.target.value;
+  if (nodes['case-picker'].value.startsWith('draft-')) nodes['case-picker'].selectedOptions[0].text = report.title || 'Untitled report';
+  nodes['report-heading'].textContent = report.title || 'Untitled report';
+});
+
+async function fileText(file, max) {
+  if (!file || file.size > max) throw new Error('File is missing or exceeds the import limit.');
+  return file.text();
+}
 nodes.import.addEventListener('click', () => nodes['bundle-file'].click());
+nodes.attach.addEventListener('click', () => nodes['proof-file'].click());
 nodes['bundle-file'].addEventListener('change', async event => {
   const [file] = event.target.files;
   if (!file) return;
-  const previous = revision;
   try {
-    if (file.size > MAX_BUNDLE_BYTES) throw new Error('The evidence bundle exceeds 80 KB.');
-    const incoming = parseBundle(await file.text());
-    if (previous === revision) load(incoming, true);
-  } catch (error) {
-    feedback('Import rejected. ' + error.message, 'error');
-  } finally {
-    event.target.value = '';
-  }
+    const incoming = importReport(await fileText(file, 320000));
+    samples.set('custom', incoming);
+    nodes['case-picker'].value = 'custom';
+    choose('custom');
+    feedback('Report imported and recomputed from its original proof envelopes.');
+  } catch (error) { feedback('Import rejected. ' + error.message, true); }
+  finally { event.target.value = ''; }
+});
+nodes['proof-file'].addEventListener('change', async event => {
+  const [file] = event.target.files;
+  if (!file) return;
+  const draft = report;
+  try {
+    if (Object.keys(draft.evidence).length >= 12) throw new Error('A report supports up to 12 proof envelopes.');
+    const proof = JSON.parse(await fileText(file, 32000));
+    const verified = verifyEvidence(proof);
+    if (report !== draft) return;
+    if (evidenceSources().some(source => source.evidence?.digest === verified.digest)) throw new Error('This signed proof is already attached.');
+    let ordinal = 1;
+    while (Object.hasOwn(report.evidence, 'proof-' + ordinal)) ordinal++;
+    const slot = 'proof-' + ordinal;
+    report.evidence[slot] = proof;
+    shown = 'source:' + slot;
+    changeReport();
+    feedback('Original Primus proof authenticated and attached.');
+  } catch (error) { feedback('Proof rejected. ' + error.message, true); }
+  finally { event.target.value = ''; }
 });
 nodes.export.addEventListener('click', () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2) + '\n'], { type: 'application/json' }));
+  const body = JSON.stringify(report, null, 2) + '\n';
+  if (new TextEncoder().encode(body).byteLength > 320000) {
+    feedback('This report exceeds the portable 320 KB limit. Remove unused proofs.', true);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = 'citeoperand-manchester-evidence.json';
+  anchor.download = 'citeoperand-report.json';
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 nodes['verify-base'].addEventListener('click', async () => {
-  const current = revision;
+  const current = version;
   const box = nodes['base-feedback'];
   basePending = true;
   nodes['verify-base'].disabled = true;
   box.className = 'base-feedback';
   box.hidden = false;
-  box.textContent = 'Checking both original signatures with the project-operated Base Sepolia verifier…';
+  box.textContent = 'Checking original signatures with the project-operated verifier…';
   try {
     const result = await verifyOnBase(review.sources);
-    if (current !== revision) return;
+    if (current !== version) return;
     box.className = 'base-feedback positive';
-    box.innerHTML = `Both signed proofs accepted at block <a target="_blank" rel="noreferrer" href="${BASE_EXPLORER}/block/${result.block}">${result.block}</a>.
-      <a target="_blank" rel="noreferrer" href="${BASE_EXPLORER}/address/${BASE_VERIFIER}">Project-operated verifier ↗</a>.
-      Calculations were recomputed locally.`;
+    box.innerHTML = `${result.proofs.length} proof(s) accepted at <a target="_blank" rel="noreferrer" href="${BASE_EXPLORER}/block/${result.block}">block ${result.block}</a>.
+      <a target="_blank" rel="noreferrer" href="${BASE_EXPLORER}/address/${BASE_VERIFIER}">Project-operated verifier ↗</a>. Calculations stay local.`;
   } catch (error) {
-    if (current !== revision) return;
+    if (current !== version) return;
     box.className = 'base-feedback warning';
-    box.textContent = 'Base Sepolia check incomplete. ' + error.message + ' The local report results remain available.';
+    box.textContent = 'Base Sepolia check incomplete. ' + error.message + ' The local report remains available.';
   } finally {
-    if (current === revision) {
+    if (current === version) {
       basePending = false;
-      nodes['verify-base'].disabled = false;
+      nodes['verify-base'].disabled = !baseReady();
     }
   }
 });
 
-const archive = async id => {
-  const response = await fetch('/evidence/' + id + '.primus.json');
-  if (!response.ok) throw new Error('The bundled release could not be loaded.');
+const archive = async file => {
+  const response = await fetch('/evidence/' + file);
+  if (!response.ok) throw new Error('The bundled historical proof is unavailable.');
   return response.json();
 };
 async function initialize() {
-  try {
-    const originals = await Promise.allSettled(Object.values(RELEASES).map(archive));
-    if (!bundle) load(createBundle(...originals.map(item => item.status === 'fulfilled' ? item.value : null)));
-    const link = document.createElement('a');
-    link.href = CASE_URL;
-    link.rel = 'noreferrer';
-    link.target = '_blank';
-    link.textContent = 'Official case record ↗';
-    document.querySelector('.case-meta').append(link);
-  } catch (error) {
-    feedback(error.message, 'error');
-  }
+  nodes['case-picker'].disabled = true;
+  samples.set('custom', report);
+  const files = [...Object.values(RELEASES).map(id => id + '.primus.json'), 'kraken-production-attestation.json'];
+  const responses = await Promise.allSettled(files.map(archive));
+  const [baseline, amendment, book] = responses.map(item => item.status === 'fulfilled' ? item.value : null);
+  samples.set('manchester', manchester(baseline, amendment));
+  samples.set('kraken', kraken(book));
+  nodes['case-picker'].disabled = false;
+  choose('manchester');
+  if (responses.some(item => item.status === 'rejected')) feedback('A bundled source could not be loaded. Its dependent claims remain unresolved.', true);
+  const official = document.createElement('a');
+  official.href = CASE_URL;
+  official.rel = 'noreferrer';
+  official.target = '_blank';
+  official.textContent = 'Manchester source record ↗';
+  document.querySelector('.footer').append(official);
 }
-
 initialize();

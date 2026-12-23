@@ -1,17 +1,11 @@
 # Security and scope
 
-## Trust model
+Primus authenticates selected fields of an upstream response. CiteOperand checks declared claims against those fields. The platform does not establish current tender state, prove payment or trade execution, or certify evidence from arbitrary endpoints.
 
-Primus signs what the upstream server returned for the selected fields. The archived release and its capture time bound each conclusion. Current tender status, amended terms issued later, and independent truth of the government's estimate remain outside this report. The signer address in unsigned metadata is checked against a pinned trust policy, and the recovered signature is the trust decision.
+Supported profiles are Find a Tender UK4 releases and Kraken XBT/USDT depth under the pinned attestor, MPC-TLS mode, neutral recipient, and expected disclosure selectors. Unknown sources, unrecognized recipients, signed context changes and unsupported field types do not enter calculations. The signed snapshot scope prevents arithmetic across distinct market captures. Report edits are not signed by Primus.
 
-An imported bundle is untrusted. Size, schema, release relationship, request parameters, selectors and signed fields are verified. Failed or missing proofs cannot support report assertions. Text is escaped before rendering. Exact values are preserved when exporting signed envelopes. The verifier deliberately accepts only the two reviewed public releases and their fixed disclosure profiles.
+Proof import is local and checks the envelope before attaching it. Report import validates a bounded schema, authenticates proofs independently and recomputes claim dependencies. Missing or rejected proofs and contradictory or unresolved inputs block dependent claims. The builder uses typed operations and exact arithmetic. It accepts no executable formula text. Drafts are session-local until exported.
 
-## Network use
+The app is static. Source files are read from the app origin. The optional **Check on Base Sepolia** action sends original public envelopes in read-only calls to the public Base RPC. The browser CSP limits connections to the app origin and the configured RPC. If the RPC fails, historical local verification remains available. No wallet, transaction, payment or fresh attestation is required.
 
-The app is static, with no account, analytics, collection endpoint, or background verification service. Bundled fixtures load from the app’s origin. The optional **Check on Base Sepolia** sends the original public proofs to the public Base RPC through read-only `eth_call`. The deployment CSP restricts network connections to the same origin and that RPC. The RPC can observe requests and can be unavailable. Local verification, calculation, and bundle export continue independently.
-
-The Base contract is SeismicLock’s project-operated verifier. The Base Sepolia Primus-operated verifier uses a different attestor set and was not selected for this evidence. The project verifier does not execute the report rules or store report hashes. This workflow requires no wallet, gas, contract deployment or on-chain write.
-
-## Reproduction
-
-`node --test` exercises valid and malformed bundles, altered signed data, swapped release roles, exact decimal comparison, invalid dates and bounded chain-call behavior. Run `node scripts/verify.js <bundle.json>` for independent recomputation. Run `node scripts/base-check.js` only when a current read-only chain check is needed.
+Base Sepolia uses the existing SeismicLock **project-operated** verifier. This does not validate the app's arithmetic or assert universal compatibility with an official Primus deployment. Original evidence is attributed to the public data sources UK Find a Tender and Kraken, captured by ClauseLatch and RouteWitness respectively, and signed by Primus.

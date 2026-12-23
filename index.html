@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Reproduce historical report claims from original Primus zkTLS evidence.">
+  <meta name="description" content="Build reproducible reports from original Primus zkTLS evidence.">
   <meta name="theme-color" content="#f7f7f1">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>CiteOperand | Every claim, traceable to its source</title>
@@ -14,43 +14,53 @@
     <div class="shell topbar">
       <a class="wordmark" href="/" aria-label="CiteOperand home"><img src="/favicon.svg" width="35" height="35" alt=""><span>CiteOperand</span></a>
       <div class="header-actions">
-        <button type="button" class="button outline" id="import"><span aria-hidden="true">↑</span> Import bundle</button>
-        <button type="button" class="button primary" id="export" disabled><span aria-hidden="true">↓</span> Export bundle</button>
+        <button type="button" class="button outline" id="import">Import report</button>
+        <button type="button" class="button primary" id="export" disabled>Export report <span aria-hidden="true">↓</span></button>
         <input type="file" id="bundle-file" accept="application/json,.json" hidden>
       </div>
     </div>
   </header>
-
   <main class="shell" id="report">
     <section class="hero">
       <div>
         <p class="tagline">Every claim, traceable to its source.</p>
-        <h1>Manchester tender<br class="desktop-break"> amendment</h1>
-        <p class="lede">Reproduce the deadline extension and estimate change from the original signed procurement releases.</p>
+        <h1 id="report-heading">Report builder</h1>
+        <p class="lede" id="report-context">Build reproducible claims from original Primus attestations.</p>
       </div>
-      <div class="case-meta">
-        <span class="historical"><span></span> Historical report</span>
-        <dl>
-          <div><dt>Procurement</dt><dd>P-0921</dd></div>
-          <div><dt>Source</dt><dd>UK Find a Tender</dd></div>
-          <div><dt>Proof capture</dt><dd>4 Dec 2026 UTC</dd></div>
-        </dl>
+      <div class="case-controls">
+        <label for="case-picker">Open a report</label>
+        <select id="case-picker">
+          <option value="manchester">Manchester procurement · Historical</option>
+          <option value="kraken">Kraken liquidity · Historical</option>
+          <option value="custom">Custom report</option>
+        </select>
+        <label for="report-title">Report title</label>
+        <input id="report-title" maxlength="120" value="">
+        <button class="button outline compact" id="new-report" type="button">New report</button>
       </div>
     </section>
-
     <p id="feedback" class="feedback" role="status" hidden></p>
-    <section class="claims" id="claims" aria-label="Report claims"><p>Verifying the original Primus proofs…</p></section>
-
-    <div class="workspace-heading">
-      <h2>Evidence trail</h2>
-      <button type="button" class="button outline" id="verify-base" disabled>Check on Base Sepolia <span aria-hidden="true">↗</span></button>
+    <div class="builder">
+      <aside class="library" aria-label="Report builder">
+        <section class="side-panel">
+          <header class="section-head"><h2>Evidence</h2><button type="button" class="button outline compact" id="attach">Add proof</button></header>
+          <input type="file" id="proof-file" accept="application/json,.json" hidden>
+          <div id="sources" class="source-list"></div>
+          <p class="panel-note">Supported profiles: Find a Tender UK4 and Kraken XBT/USDT depth.</p>
+          <button type="button" class="button outline base-action" id="verify-base" disabled>Check on Base Sepolia <span aria-hidden="true">↗</span></button>
+          <p id="base-feedback" class="base-feedback" role="status" hidden></p>
+        </section>
+        <section class="side-panel">
+          <header class="section-head"><h2>Claims</h2><button type="button" class="button outline compact" id="add-claim">Add claim</button></header>
+          <div id="claims" class="claim-list"></div>
+        </section>
+      </aside>
+      <div class="review-space">
+        <section class="graph-panel" aria-label="Claim dependency graph" id="graph"></section>
+        <section class="inspector" id="inspector" aria-label="Claim and evidence inspector"></section>
+      </div>
     </div>
-    <p id="base-feedback" class="base-feedback" role="status" hidden></p>
-    <div class="workspace">
-      <section class="graph-panel" aria-label="Claim dependency graph" id="graph"></section>
-      <section class="inspector" id="inspector" aria-label="Evidence inspector"></section>
-    </div>
-    <noscript>CiteOperand needs JavaScript to recompute and verify proof bundles on this device.</noscript>
+    <noscript>CiteOperand needs JavaScript to verify and recompute reports on this device.</noscript>
   </main>
   <footer class="shell footer">
     <span>Primus zkTLS · Local verification</span>

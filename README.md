@@ -2,39 +2,37 @@
 
 **Every claim, traceable to its source.**
 
-[Open the production application](https://citeoperand.vercel.app/) · [Portable evidence bundle](public/evidence/citeoperand-manchester-evidence.json) · [Architecture](docs/ARCHITECTURE.md) · [Security and scope](docs/SECURITY.md) · [Base Sepolia observation](docs/base-sepolia-verification.json)
+[Production app](https://citeoperand.vercel.app/) · [Manchester report](public/evidence/citeoperand-manchester-report.json) · [Kraken report](public/evidence/citeoperand-kraken-report.json) · [Submission PDF](output/pdf/CiteOperand.pdf)
 
-CiteOperand is a verification-first report reviewer. It preserves original Primus attestations, authenticates their disclosed fields, and recomputes typed report claims from those fields. Use the evidence trail to trace an assertion through its calculation back to the original signed source.
+CiteOperand is a report builder for independently reproducible numerical claims. Attach original Primus zkTLS evidence, choose authenticated operands, define a typed operation and enter the reported value. The evidence trail shows which source fields and upstream claims support the result.
 
-The historical Manchester case uses two UK Find a Tender releases. Submission moved from **11 March 2026, 11:00 UTC** to **1 April 2026, 10:00 UTC**, a **503-hour** extension. The signed estimate in each release was **£750,000**, a change of **£0**. The baseline proof was collected after the amendment proof. Signed publication time determines release order.
+## Review or build a report
 
-[Submission PDF](output/pdf/CiteOperand.pdf) · [Desktop screenshot](docs/screenshots/desktop.jpg) · [Mobile screenshot](docs/screenshots/mobile.jpg) · [Release audit](docs/RELEASE-AUDIT.md)
+1. Select a historical case or choose **New report**. Use **Add proof** to attach a compatible original Primus JSON envelope.
+2. Add a claim, choose its operation and operands, and enter the reported value. **Recompute claim** shows the exact result and whether the report is supported, contradicted, or unresolved.
+3. Select a graph node to inspect the signed fields or follow an upstream claim. A missing or contradicted upstream claim blocks its dependents.
+4. Export the report. Import it in a separate browser or pass it to the Node reviewer. The bundle carries original proof contents and claim definitions. The reviewer recomputes the results.
+5. Optionally choose **Check on Base Sepolia**. The public project-operated verifier checks original proof signatures at a common block. The browser or CLI performs the calculation.
 
-## Review the report
+### Two genuine historical demonstrations
 
-1. Open the report and select either claim.
-2. Select the original notice, amendment, or calculation in the graph. The inspector shows the signed values and UTC normalization.
-3. Enter `504` for the deadline claim and select **Recompute**. The source signatures still pass, and the claim is contradicted.
-4. Export the bundle and import it in a separate session, or run the independent CLI below. The application recomputes verdicts from the imported proofs and stated numbers.
-5. Optionally select **Check on Base Sepolia**. The project-operated verifier checks both proof signatures at the same block. The arithmetic is recomputed locally.
+| Case | Reproduced results |
+| --- | --- |
+| Manchester procurement | Deadline extension **503 hours** after UTC normalization. Estimated value changed by **£0**, with **£750,000** signed in both releases. Original proofs from the owner-published [ClauseLatch archive](https://github.com/alaminvyn/clauselatch-primus/tree/main/evidence). |
+| Kraken XBT/USDT liquidity snapshot | Best bid–ask spread **0.1 USDT/BTC**. Best ask level notional **292.7495 USDT**. The claim **best bid exceeds best ask** evaluates to **false**. Original proof from the owner-published [RouteWitness archive](https://github.com/alaminvyn/routewitness-primus/blob/main/evidence/kraken-production-attestation.json). These calculations describe the signed book, not a fill, trade, or current quote. |
 
-## Run locally
+## Run locally or independently verify an export
 
 Use standalone Node.js 24 and npm.
 
 ```sh
 npm ci
 npm test
-npm run verify
-npm run verify -- public/evidence/citeoperand-manchester-evidence.json
 npm run dev
 npm run build
+npm run verify -- public/evidence/citeoperand-manchester-report.json
+npm run verify -- public/evidence/citeoperand-kraken-report.json
+node scripts/base-check.js
 ```
 
-The CLI exits nonzero if an assertion is contradicted or unresolved. To reproduce the optional remote check, run `node scripts/base-check.js`.
-
-## Evidence attribution
-
-Original signed envelopes are copied byte for byte from the owner-published [ClauseLatch evidence archive](https://github.com/alaminvyn/clauselatch-primus/tree/main/evidence). The data issuer is [UK Find a Tender](https://www.find-tender.service.gov.uk/api/1.0/ocdsRecordPackages/ocds-h6vhtk-06469e). Primus is the signer. ClauseLatch supplied the historical archive and source profile. CiteOperand is a separate report calculation and evidence-review application. The [SeismicLock project verifier](https://sepolia.basescan.org/address/0xebD80C84e4Ae5433D48a6C5b85aAa5a2cC2d8e30) is operated by the project and runs the Primus verifier code with the signer used by these proofs.
-
-The scope is historical and limited to this reviewed release pair. Fresh capture, wallet connection, and account credentials are unnecessary.
+The CLI exits nonzero if a claim is contradicted or unresolved. The previous Manchester bundle schema is accepted and migrated on import. [Architecture](docs/ARCHITECTURE.md) · [Security and scopes](docs/SECURITY.md) · [Release audit](docs/RELEASE-AUDIT.md) · [Base Sepolia evidence](docs/base-sepolia-v2.json) · [Desktop](docs/screenshots/desktop.jpg) · [Mobile](docs/screenshots/mobile.jpg)

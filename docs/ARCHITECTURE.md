@@ -1,23 +1,26 @@
 # Architecture
 
-CiteOperand is a static application with two execution paths that share the same report engine. The browser renders the evidence graph and inspector. The Node CLI reconstructs the same report without the browser.
+Both the static browser app and the Node reviewer evaluate the same typed report graph.
 
 ```text
-Original signed proof  →  authenticated field  →  typed calculation  →  report assertion
-        base proof      →  date or GBP amount   ↗       ↘ supported, contradicted, unresolved
-        amendment       →  date or GBP amount   ↗
+Original Primus proof → authenticated field ─┐
+                                             ├→ calculation → claim status → dependent claims
+Supported upstream claim ────────────────────┘
 ```
 
-## Verification boundary
+## Source profiles
 
-`src/proof.js` adapts the owner’s audited ClauseLatch Manchester selector profile. It checks the release-specific URL, HTTP verb, recipient, mode, exact ordered descriptors and disclosure conditions. It reconstructs the Enterprise attestation digest using the established ethers library and requires recovery of the pinned Primus signer. It verifies signed release IDs, a shared procurement identity and a valid publication and capture relationship before exposing fields. The original signed JSON strings remain intact.
+The verifier reuses the established Enterprise digest encoding, recovers the pinned Primus signer with ethers, and preserves original signed strings. Source profiles validate exact request URLs, HTTP method, recipient, mode, ordered selectors, disclosure conditions and signed identities before making fields available.
 
-## Report evaluation
+- **Find a Tender UK4.** Accepts matching release URL, notice and release IDs, baseline or amendment tag, and the supported selector layout. Comparison identity includes signed OCID, buyer and tender ID. The Manchester example is a fixture, not the only accepted release pair. A pair with the same identifiers establishes a comparison between its signed snapshots. It cannot prove there were no intervening publications.
+- **Kraken XBT/USDT depth.** Accepts the documented public order-book endpoint and compatible signed depth profiles. Prices are USDT/BTC, quantities are BTC and level times are signed epoch seconds. Operand comparisons must come from the same signed snapshot.
 
-`src/report.js` defines the two versioned claim operations. The release pair must share the procurement ID, tender ID and buyer. The amendment must be published later regardless of capture order. Deadline differences use integer milliseconds from offset-aware timestamps. Currency subtraction uses scaled integers, and both inputs must be signed GBP values. An exact recomputation equal to the asserted value is supported. A different value is contradicted. Missing inputs, rejected evidence and invalid arithmetic produce unresolved claims.
+## Types and graph rules
 
-The portable `citeoperand.bundle.v1` format carries the case identifier, author assertions and untouched proof contents. The dependency graph is reconstructed from the case policy, with proof digests on the input edges. Import supplies no cached verdicts, executable expressions, HTML or server-side rules. A reviewer can inspect the same report in a second environment with the Node CLI.
+A v2 bundle contains proof slots and claims. Each claim lists a whitelisted operation, references to evidence fields or other claims, and the author's assertion. The graph rejects cycles and missing references. A contradictory or unresolved upstream claim blocks dependent claims. Bundles carry no precomputed outcomes or executable expressions.
+
+Exact rational arithmetic handles decimal inputs and repeating fractions. UTC instants use integer milliseconds, and elapsed hours are exact fractions when needed. Addition, subtraction, ratios, percentage change, and comparisons enforce matching field meaning, context and units. Multiplication supports price × quantity within a single signed market snapshot. The engine rejects mixed currencies, mismatched identifiers, invalid release order and division by zero.
 
 ## Base Sepolia
 
-The explicit chain check validates chain ID 84532, pins a common block, confirms deployed bytecode, checks the project verifier’s attestor registry, and calls `verifyAttestation` for both original proofs. The published observation records block, verifier, signer, release IDs and digests. Contract acceptance applies to the proof signatures. Claim computation remains local and independently reproducible. The static site and CLI use the same read-only function.
+The browser and CLI can call the existing SeismicLock project-operated verifier. They verify chain ID, contract bytecode and attestor registration at a common block before asking the contract to check the original proofs. This confirms proof signatures only. Report calculations and dependency decisions remain local. The official Primus deployment has a different signer policy for these artifacts.

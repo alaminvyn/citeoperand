@@ -34,7 +34,7 @@ export function normalizeInstant(value) {
 
 // Manchester selector policy and Enterprise encoding adapted from ClauseLatch's
 // verified adapter. Policies and report calculations are separate.
-function descriptors(role) {
+function descriptors(role, index) {
   const paths = {
     ocid: 'ocid',
     releaseId: 'id',
@@ -42,8 +42,8 @@ function descriptors(role) {
     tag: 'tag[0]',
     buyer: 'buyer.id',
     tenderId: 'tender.id',
-    noticeId: 'tender.documents[2].id',
-    noticeType: 'tender.documents[2].noticeType',
+    noticeId: 'tender.documents[' + index + '].id',
+    noticeType: 'tender.documents[' + index + '].noticeType',
     deadline: 'tender.tenderPeriod.endDate',
     amount: 'tender.value.amount',
     currency: 'tender.value.currency',
@@ -54,11 +54,7 @@ function descriptors(role) {
   return Object.entries(paths).map(([keyName, suffix]) => ({ keyName, parseType: '', parsePath: '$.releases[0].' + suffix }));
 }
 
-export function verifyProof(proof, role) {
-  requireThat(Object.hasOwn(RELEASES, role), 'Unknown source role.');
-  const id = RELEASES[role];
-  const source = SOURCE_ROOT + id;
-  const expected = descriptors(role);
+function authenticate(proof, source, expected) {
   requireThat(exactKeys(proof, ['recipient', 'request', 'reponseResolve', 'data', 'attConditions', 'timestamp', 'additionParams', 'attestors', 'signatures']),
     'The Primus envelope does not have the expected fields.');
   const request = proof.request;
@@ -90,12 +86,64 @@ export function verifyProof(proof, role) {
   requireThat(exactKeys(fields, expected.map(item => item.keyName)) &&
     Object.values(fields).every(value => typeof value === 'string' && value.length > 0 && value.length <= 1024),
     'Unexpected signed field values.');
+  return { source, digest, fields, captured: new Date(proof.timestamp).toISOString(), proof };
+}
+
+function procurement(proof) {
+  const source = proof?.request?.url;
+  const id = typeof source === 'string' && source.startsWith(SOURCE_ROOT) ? source.slice(SOURCE_ROOT.length) : '';
+  requireThat(/^\d{6}-\d{4}$/.test(id), 'Unsupported signed procurement source URL.');
+  requireThat(typeof proof.data === 'string' && proof.data.length <= 8000, 'Invalid signed procurement fields.');
+  const tag = JSON.parse(proof.data)?.tag;
+  requireThat(['tender', 'tenderUpdate'].includes(tag), 'This profile supports UK4 tender and tender-update notices.');
+  const role = tag === 'tender' ? 'baseline' : 'amendment';
+  const notice = Array.isArray(proof.reponseResolve) && proof.reponseResolve.find(item => item?.keyName === 'noticeId');
+  const index = /^\$\.releases\[0\]\.tender\.documents\[([0-9])\]\.id$/.exec(notice?.parsePath)?.[1];
+  requireThat(index !== undefined, 'The signed notice selector is outside the supported UK4 profile.');
+  const evidence = authenticate(proof, SOURCE_ROOT + id, descriptors(role, index));
+  const { fields } = evidence;
   requireThat(fields.releaseId === id && fields.noticeId === id && fields.noticeType === 'UK4' &&
-    fields.ocid === 'ocds-h6vhtk-06469e' && fields.tenderId === 'P-0921' &&
-    fields.tag === (role === 'amendment' ? 'tenderUpdate' : 'tender') &&
-    (role === 'baseline' || fields.amendmentId === id), 'The signed procurement or release identity does not match the case.');
+    /^ocds-[a-z0-9-]+$/i.test(fields.ocid) && fields.buyer && fields.tenderId &&
+    (role === 'baseline' || fields.amendmentId === id), 'The signed procurement or release identity is inconsistent.');
   const published = normalizeInstant(fields.published);
   const deadline = normalizeInstant(fields.deadline);
   requireThat(Date.parse(published) <= proof.timestamp, 'The capture predates the signed publication time.');
-  return { role, id, source, digest, fields, deadline, published, captured: new Date(proof.timestamp).toISOString(), proof };
+  requireThat(/^[A-Z]{3}$/.test(fields.currency), 'The signed currency is invalid.');
+  return { ...evidence, domain: 'procurement', role, id, published, deadline,
+    context: canonical([fields.ocid, fields.buyer, fields.tenderId]),
+    issuer: 'UK Find a Tender', attribution: 'Signed public procurement release' };
+}
+
+export function verifyProof(proof, role) {
+  requireThat(Object.hasOwn(RELEASES, role), 'Unknown source role.');
+  const evidence = procurement(proof);
+  requireThat(evidence.id === RELEASES[role] && evidence.role === role &&
+    evidence.fields.ocid === 'ocds-h6vhtk-06469e' && evidence.fields.tenderId === 'P-0921',
+  'The signed procurement or release identity does not match the historical case.');
+  return evidence;
+}
+
+const KRAKEN = 'https://api.kraken.com/0/public/Depth?pair=XBTUSDT&count=20';
+function market(proof) {
+  const depth = proof.reponseResolve?.length / 6;
+  requireThat(Array.isArray(proof.reponseResolve) && [2, 3, 5, 20].includes(depth), 'Unsupported Kraken signed depth.');
+  const expected = ['bids', 'asks'].flatMap(side => Array.from({ length: depth }, (_, level) =>
+    ['price', 'quantity', 'levelTime'].map((field, column) => ({
+      keyName: `${side}_${level}_${field}`, parseType: '',
+      parsePath: `$.result.XBTUSDT.${side}[${level}][${column}]`
+    }))).flat());
+  const evidence = authenticate(proof, KRAKEN, expected);
+  const { fields } = evidence;
+  requireThat(Object.entries(fields).every(([key, value]) => key.endsWith('_levelTime') ?
+    /^\d{10}$/.test(value) && Number(value) * 1000 <= proof.timestamp :
+    /^(?:0|[1-9]\d{0,17})(?:\.\d{1,12})?$/.test(value) && /[1-9]/.test(value)), 'Invalid signed prices, quantities or level timestamps.');
+  return { ...evidence, domain: 'market', id: 'Kraken XBT/USDT', context: evidence.digest,
+    issuer: 'Kraken', attribution: 'Signed public order-book snapshot' };
+}
+
+export function verifyEvidence(proof) {
+  const url = proof?.request?.url;
+  if (typeof url === 'string' && url.startsWith(SOURCE_ROOT)) return procurement(proof);
+  if (url === KRAKEN) return market(proof);
+  throw new Error('No trusted field profile for this signed source. Unknown sources and proof scopes are unsupported.');
 }
