@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
@@ -11,6 +13,10 @@
     "test": "node --test",
     "verify": "node scripts/verify.js"
   },
-  "dependencies": { "ethers": "6.17.0" },
-  "devDependencies": { "vite": "6.4.2" }
+  "dependencies": {
+    "ethers": "6.18.0"
+  },
+  "devDependencies": {
+    "vite": "6.4.2"
+  }
 }
