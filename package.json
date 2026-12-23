@@ -1,0 +1,16 @@
+{
+  "name": "citeoperand",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test",
+    "verify": "node scripts/verify.js"
+  },
+  "dependencies": { "ethers": "6.17.0" },
+  "devDependencies": { "vite": "6.4.2" }
+}
