@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="370" height="86" viewBox="0 0 370 86" role="img" aria-labelledby="name">
+  <title id="name">CiteOperand</title>
+  <g transform="translate(10 11)">
+    <rect width="64" height="64" rx="15" fill="#172a3b"/>
+    <path d="M20 20h10l11 12-11 12H20" fill="none" stroke="#9ce1cc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="19" cy="20" r="4" fill="#fffdf7"/><circle cx="19" cy="44" r="4" fill="#fffdf7"/><circle cx="44" cy="32" r="4" fill="#fffdf7"/>
+  </g>
+  <text x="88" y="57" fill="#172a3b" font-family="Georgia,serif" font-size="42" letter-spacing="-2">CiteOperand</text>
+</svg>

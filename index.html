@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Reproduce historical report claims from original Primus zkTLS evidence.">
+  <meta name="theme-color" content="#f7f7f1">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>CiteOperand | Every claim, traceable to its source</title>
+</head>
+<body>
+  <a class="skip" href="#report">Skip to report</a>
+  <header class="site-header">
+    <div class="shell topbar">
+      <a class="wordmark" href="/" aria-label="CiteOperand home"><img src="/favicon.svg" width="35" height="35" alt=""><span>CiteOperand</span></a>
+      <div class="header-actions">
+        <button type="button" class="button outline" id="import"><span aria-hidden="true">↑</span> Import bundle</button>
+        <button type="button" class="button primary" id="export" disabled><span aria-hidden="true">↓</span> Export bundle</button>
+        <input type="file" id="bundle-file" accept="application/json,.json" hidden>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell" id="report">
+    <section class="hero">
+      <div>
+        <p class="tagline">Every claim, traceable to its source.</p>
+        <h1>Manchester tender<br class="desktop-break"> amendment</h1>
+        <p class="lede">Reproduce the deadline extension and estimate change from the original signed procurement releases.</p>
+      </div>
+      <div class="case-meta">
+        <span class="historical"><span></span> Historical report</span>
+        <dl>
+          <div><dt>Procurement</dt><dd>P-0921</dd></div>
+          <div><dt>Source</dt><dd>UK Find a Tender</dd></div>
+          <div><dt>Proof capture</dt><dd>4 Dec 2026 UTC</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <p id="feedback" class="feedback" role="status" hidden></p>
+    <section class="claims" id="claims" aria-label="Report claims"><p>Verifying the original Primus proofs…</p></section>
+
+    <div class="workspace-heading">
+      <h2>Evidence trail</h2>
+      <button type="button" class="button outline" id="verify-base" disabled>Check on Base Sepolia <span aria-hidden="true">↗</span></button>
+    </div>
+    <p id="base-feedback" class="base-feedback" role="status" hidden></p>
+    <div class="workspace">
+      <section class="graph-panel" aria-label="Claim dependency graph" id="graph"></section>
+      <section class="inspector" id="inspector" aria-label="Evidence inspector"></section>
+    </div>
+    <noscript>CiteOperand needs JavaScript to recompute and verify proof bundles on this device.</noscript>
+  </main>
+  <footer class="shell footer">
+    <span>Primus zkTLS · Local verification</span>
+    <a href="https://github.com/alaminvyn/citeoperand" rel="noreferrer">Source and documentation <span aria-hidden="true">↗</span></a>
+  </footer>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
