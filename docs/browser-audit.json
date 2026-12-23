@@ -1,11 +1,15 @@
 {
   "url": "https://citeoperand.vercel.app/",
-  "viewportWidth": 390,
-  "horizontalOverflow": false,
-  "contradiction": "504 hours",
-  "exported": "504",
-  "reimported": "contradicted",
-  "restoredOriginal": "supported",
-  "reducedMotion": true,
-  "checkedAt": "2026-12-23T19:13:05.658Z"
+  "checkedAt": "2026-12-23T19:31:21.864Z",
+  "desktopViewport": "1440 × 1000",
+  "mobile": {
+    "viewport": 390,
+    "scrollWidth": 390,
+    "reducedMotion": true
+  },
+  "authoring": "Blank workspace; genuine proof attached; author-created notional 292.7495 USDT and supported dependency.",
+  "revisions": "Baseline capture/import, contradiction at asserted 292.75, and downstream unresolved state explained.",
+  "review": "Read-only authoring controls; clean export and import reproduce supported claims; tampered proof rejects and blocks dependents.",
+  "fixtures": "Manchester 503 hours and Kraken 292.7495 USDT verified in mobile Chromium.",
+  "uncaughtPageErrors": []
 }

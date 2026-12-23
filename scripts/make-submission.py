@@ -27,8 +27,7 @@ white = HexColor('#fffefa')
 line = HexColor('#d8ded9')
 app = 'https://citeoperand.vercel.app/'
 repo = 'https://github.com/alaminvyn/citeoperand'
-chain = 'https://sepolia.basescan.org/block/75654043'
-source = 'https://www.find-tender.service.gov.uk/api/1.0/ocdsRecordPackages/ocds-h6vhtk-06469e'
+chain = 'https://sepolia.basescan.org/block/75659801'
 
 TARGET.parent.mkdir(parents=True, exist_ok=True)
 pdf = canvas.Canvas(str(TARGET), pagesize=(612, 792))
@@ -76,47 +75,45 @@ background(1)
 image('public/citeoperand-logo.png', 36, 762, 200, 48)
 text(42, 673, 'Every claim, traceable', 42, ink, title_font)
 text(42, 630, 'to its source.', 42, ink, title_font)
-paragraph(42, 608, 511, 'CiteOperand lets a reviewer reproduce numerical report claims from their original Primus zkTLS evidence. The Manchester tender amendment is the historical case study.', 12, 17)
+paragraph(42, 608, 511, 'Build report claims from authenticated numerical fields. Independently recompute the result, trace dependencies and explain what changed between revisions.', 12, 17)
 link(42, 555, 'Open production app', app)
 link(178, 555, 'Read the source', repo)
-link(281, 555, 'Official case record', source)
+link(281, 555, 'Review the architecture', repo+'/blob/main/docs/ARCHITECTURE.md')
 rounded(42, 452, 257, 83)
 rounded(313, 452, 257, 83)
-text(56, 512, '503 hours', 27, ink, title_font)
-text(56, 489, 'Signed deadline extension', 11, teal, bold_font)
-text(56, 470, '11 Mar 11:00 UTC → 1 Apr 10:00 UTC', 9, muted)
-text(327, 512, '£0 change', 27, ink, title_font)
-text(327, 489, 'Signed estimate comparison', 11, teal, bold_font)
-text(327, 470, '£750,000 original and amended', 9, muted)
-text(42, 430, 'PRODUCTION REPORT', 9, teal, bold_font)
-image('docs/screenshots/desktop.jpg', 42, 417, 320, 341)
-text(375, 400, 'Review checkpoints', 16, ink, title_font)
+text(56, 506, 'Author', 27, ink, title_font)
+paragraph(56, 490, 223, 'Attach a compatible proof and build precise claims from signed fields.', 10, 14)
+text(327, 506, 'Review', 27, ink, title_font)
+paragraph(327, 490, 223, 'Trace exact results, compare revisions and inspect affected downstream claims.', 10, 14)
+text(42, 430, 'PRODUCTION REVIEW WORKSPACE', 9, teal, bold_font)
+image('docs/screenshots/desktop.jpg', 42, 417, 326, 322)
 for top, heading, value in [
-    (375, 'Authenticated inputs', 'The signer, release URL and selectors are checked before a field enters the calculation.'),
-    (293, 'Reproducible arithmetic', 'Timezone-normalized hours and exact decimal GBP differences come from the original signed values.'),
-    (207, 'Portable review', 'Export one bundle for a second browser or the Node verifier. The reviewer recomputes the result from evidence.'),
+    (400, 'Original proof', 'Primus authenticates selected fields. The source inspector shows the capture time and archive attribution.'),
+    (319, 'Exact result', 'Typed arithmetic compares the reported value with the signed inputs. Difference in the reported value produces a contradiction.'),
+    (228, 'Downstream impact', 'The revised claim no longer supports its dependent. Comparing versions explains the change.'),
 ]:
-    text(375, top, heading, 10, teal, bold_font)
-    paragraph(375, top-12, 188, value, 10, 14)
+    text(382, top, heading, 11, teal, bold_font)
+    paragraph(382, top-11, 176, value, 10, 14)
+paragraph(42, 94, 528, 'Reviewer mode shows an authored contradiction and its downstream impact. The example uses an accurately attributed historical proof fixture.', 9, 13)
 pdf.showPage()
 
 background(2)
-text(42, 742, 'Reproduce the result', 34, ink, title_font)
-paragraph(42, 720, 521, 'The browser and the Node reviewer reconstruct the same report from the original envelopes. Evidence stays local until a reviewer explicitly checks the public proofs on Base Sepolia.', 11, 15)
-image('docs/screenshots/mobile.jpg', 42, 669, 200, 514)
-x = 260
+text(42, 742, 'Follow the evidence', 34, ink, title_font)
+paragraph(42, 720, 521, 'The browser and the Node reviewer reconstruct claims from the original Primus envelopes. Each portable version carries the evidence and claim definitions.', 11, 15)
+image('docs/screenshots/mobile.jpg', 42, 672, 190, 504)
+x = 235
 for top, heading, value in [
-    (666, '1. Inspect the evidence', 'Select a claim and trace the signed source fields, original release, and exact calculation.'),
-    (590, '2. Recompute a claim', 'Change the asserted extension to 504 hours. The app reports a contradiction even though the proofs still verify.'),
-    (514, '3. Reimport the bundle', 'Export the JSON bundle and run the Node verifier or import it in another browser. Both recompute the report from the attached proofs.'),
-    (428, 'Base Sepolia check', 'The project-operated contract accepted both historical signatures in read-only eth_call at block 75,654,043. Calculation stays local.'),
-    (341, 'Evidence scope', 'The signatures authenticate selected fields as captured on 4 December 2026 UTC. The report describes those releases and their publication order.')
+    (667, '1. Build and capture', 'Open the Kraken fixture. Add a Signed value claim using the best ask level notional claim and enter 292.7495. Recompute and capture a baseline.'),
+    (586, '2. Compare and trace', 'Set the original notional claim’s reported value to 292.75. Recompute and compare versions. The new dependent claim becomes unresolved.'),
+    (505, '3. Reimport and review', 'Export the revised bundle, open it in a separate browser and enter Reviewer mode. Recompute from the original envelope, or run the Node reviewer.'),
+    (424, 'Base Sepolia check', 'The project-operated SeismicLock verifier accepted all three archived signatures at block 75,659,801 in read-only calls. Formula and graph review stay local.'),
+    (343, 'Provenance and scope', 'The two supported profiles are UK Find a Tender UK4 and Kraken XBT/USDT depth. ClauseLatch and RouteWitness archived these test fixtures, respectively.')
 ]:
     text(x, top, heading, 16, ink, title_font)
-    paragraph(x, top-10, 306, value)
-link(x, 259, 'Download the evidence bundle', app+'evidence/citeoperand-manchester-evidence.json')
-link(x, 237, 'Inspect the Base Sepolia block', chain)
-link(x, 215, 'Read the verifier architecture', repo+'/blob/main/docs/ARCHITECTURE.md')
-text(42, 106, 'Evidence attribution', 14, ink, title_font)
-paragraph(42, 92, 520, 'UK Find a Tender published the releases. Primus signed the evidence. ClauseLatch preserved the public archive. CiteOperand recomputes report claims from the original signed fields.', 9, 13)
+    paragraph(x, top-10, 330, value)
+link(x, 257, 'Download the Kraken fixture', app+'evidence/citeoperand-kraken-report.json')
+link(x, 235, 'Download the Manchester fixture', app+'evidence/citeoperand-manchester-report.json')
+link(x, 213, 'Inspect the Base Sepolia block', chain)
+text(42, 113, 'Historical evidence limits', 14, ink, title_font)
+paragraph(42, 99, 520, 'Manchester reproduces 503 hours and a £0 difference between signed £750,000 estimates. The original field values describe their captured records. A separate authorized flagship source was unavailable.', 9.5, 13)
 pdf.save()
