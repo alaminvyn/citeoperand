@@ -8,6 +8,8 @@ CiteOperand is a verification-first report reviewer. It preserves original Primu
 
 The historical Manchester case uses two UK Find a Tender releases. Submission moved from **11 March 2026, 11:00 UTC** to **1 April 2026, 10:00 UTC**, a **503-hour** extension. The signed estimate in each release was **£750,000**, a change of **£0**. The baseline proof was collected after the amendment proof. Signed publication time determines release order.
 
+[Submission PDF](output/pdf/CiteOperand.pdf) · [Desktop screenshot](docs/screenshots/desktop.jpg) · [Mobile screenshot](docs/screenshots/mobile.jpg) · [Release audit](docs/RELEASE-AUDIT.md)
+
 ## Review the report
 
 1. Open the report and select either claim.
